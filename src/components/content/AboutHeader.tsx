@@ -61,7 +61,7 @@ export function AboutHeader() {
             If any of this interests you as well, or overlaps with what
             you&apos;re working on, I&apos;d love to chat. You can{' '}
             <a
-              href="https://calendly.com/samer-aslan/30min"
+              href="https://cal.com/sameraslan/meeting"
               target="_blank"
               rel="noreferrer"
               className="text-moss hover:text-moss-deep transition-colors"
