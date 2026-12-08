@@ -10,6 +10,13 @@ const nextConfig = {
   turbopack: {
     root: __dirname,
   },
+  // The blog moved from /notes to /blog; keep old links working.
+  async redirects() {
+    return [
+      { source: '/notes', destination: '/blog', permanent: true },
+      { source: '/notes/:slug*', destination: '/blog/:slug*', permanent: true },
+    ];
+  },
   async headers() {
     return [
       {

@@ -1,6 +1,6 @@
 import localFont from 'next/font/local';
 
-// Letter board face for the /notes room. Kept out of src/lib/fonts.ts (which the
+// Letter board face for the /blog room. Kept out of src/lib/fonts.ts (which the
 // root layout imports) so only the room's route links and preloads it. Applied
 // on the room's own root rather than on <html>. Self-hosted (Jost variable,
 // latin subset) because the build that fetched it from Google failed on Vercel.

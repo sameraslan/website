@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// GPU sweep of the /notes room, to catch parts of the room that the GPU path
+// GPU sweep of the /blog room, to catch parts of the room that the GPU path
 // leaves blank or black, or a board that vanishes, while the camera moves.
 // The room is one WebGL canvas under the DOM letter board; every state waits
 // for .rs-root[data-room="ready"] (a frame drawn with every texture and
@@ -214,7 +214,7 @@ async function openGpu(o, w, h, problems) {
     if (o.budget) args.push(`--force-gpu-mem-available-mb=${o.budget}`);
     const browser = await chromium.launch({ channel: 'chromium', args });
     const page = await (await browser.newContext({ viewport: null })).newPage();
-    page.__url = `${o.base}/notes`;
+    page.__url = `${o.base}/blog`;
     await page.goto('about:blank');
     const [iw, ih, dpr] = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
     if (iw === w && ih === h && dpr === o.dpr) {

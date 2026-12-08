@@ -1,4 +1,4 @@
-// Pure rules for the /notes room: stage scale, the idle switch to the room
+// Pure rules for the /blog room: stage scale, the idle switch to the room
 // tour, and what Escape does. Kept free of React and the DOM so they can be
 // unit tested.
 

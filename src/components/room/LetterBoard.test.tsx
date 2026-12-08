@@ -6,7 +6,7 @@ import { NEWER_POSTS, OLDER_POSTS } from './copy';
 
 const makePosts = (n: number): RoomPost[] =>
   Array.from({ length: n }, (_, i) => ({
-    href: `/notes/example-${i}`,
+    href: `/blog/example-${i}`,
     title: `Example post ${i}`,
     date: `2026-01-${String(28 - i).padStart(2, '0')}`,
     dateLabel: `Jan ${28 - i}, 2026`,

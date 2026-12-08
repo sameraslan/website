@@ -112,16 +112,16 @@ describe('room helpers', () => {
 });
 
 describe('loadRoomPosts', () => {
-  it('returns every dated note, newest first, linked under /notes/', async () => {
+  it('returns every dated note, newest first, linked under /blog/', async () => {
     const dated: string[] = [];
     for (const slug of await listNoteSlugs()) {
-      if ((await loadNote(slug)).date) dated.push(`/notes/${slug}`);
+      if ((await loadNote(slug)).date) dated.push(`/blog/${slug}`);
     }
     expect(dated.length).toBeGreaterThan(0);
     const posts = await loadRoomPosts();
     expect(posts.map((p) => p.href).sort()).toEqual([...dated].sort());
     for (const p of posts) {
-      expect(p.href.startsWith('/notes/')).toBe(true);
+      expect(p.href.startsWith('/blog/')).toBe(true);
       expect(p.dateLabel).toBe(formatPostDate(p.date));
     }
     const dates = posts.map((p) => p.date);

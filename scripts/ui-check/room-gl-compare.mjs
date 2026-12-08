@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Side-by-side check of the WebGL room against the CSS 3D (DOM) room it
-// replaced. Screenshots the DOM room (--dom-base: production /notes by default,
+// replaced. Screenshots the DOM room (--dom-base: production /blog by default,
 // while production still serves it; any build of commit 60e00cc or earlier
 // does) and the canvas room (--gl-base, required) in one browser at the same
 // viewport and camera pose, then reports, outside the
@@ -12,7 +12,7 @@
 // side-by-side crop of the worst region for each run.
 //
 // Usage: node scripts/ui-check/room-gl-compare.mjs [--dom-base https://www.sameraslan.com]
-//   --gl-base <url, e.g. http://localhost:<port>> [--gl-path /notes]
+//   --gl-base <url, e.g. http://localhost:<port>> [--gl-path /blog]
 //   [--viewports 1280x900,1440x900] [--dpr 1,2] [--poses A,B,C] [--sw]
 //   [--out scripts/ui-check/out/room-gl-compare] [--json] [--full]
 // --sw: Playwright's default headless shell (SwiftShader WebGL) instead of
@@ -32,7 +32,7 @@ const opt = (name, def) => {
 const o = {
   domBase: opt('dom-base', 'https://www.sameraslan.com'),
   glBase: opt('gl-base', ''),
-  glPath: opt('gl-path', '/notes'),
+  glPath: opt('gl-path', '/blog'),
   viewports: opt('viewports', '1280x900,1440x900').split(',').map((s) => s.split('x').map(Number)),
   dprs: opt('dpr', '1,2').split(',').map(Number),
   poses: opt('poses', 'A,B,C').split(','),
@@ -215,7 +215,7 @@ try {
       const [dom, gl] = await Promise.all([ctx.newPage(), ctx.newPage()]);
       for (const p of o.poses) {
         // Fresh pages per pose: a pose then starts from the page's first state.
-        await Promise.all([dom.goto(`${o.domBase}/notes`, { waitUntil: 'load' }), gl.goto(`${o.glBase}${o.glPath}`, { waitUntil: 'load' })]);
+        await Promise.all([dom.goto(`${o.domBase}/blog`, { waitUntil: 'load' }), gl.goto(`${o.glBase}${o.glPath}`, { waitUntil: 'load' })]);
         await dom.waitForFunction(() => [...document.querySelectorAll('.rs-stage-room img')].every((i) => i.complete), null, { timeout: 30000 });
         await gl.waitForSelector('.rs-root[data-room="ready"]', { timeout: 30000 });
         await Promise.all([setState(dom, POSES[p]), setState(gl, POSES[p])]);

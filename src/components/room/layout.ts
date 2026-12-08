@@ -1,4 +1,4 @@
-// The hanging plan for the /notes room: which piece goes where, on which plane.
+// The hanging plan for the /blog room: which piece goes where, on which plane.
 // Positions are in the plane's local px (see the room kit conventions): `left`
 // and `top` from the plane's top-left, or `bottom: 0` for pieces leaning on the
 // floor. Album slots are filled at runtime from a daily shuffle of the albums.

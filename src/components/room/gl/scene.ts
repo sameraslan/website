@@ -1,4 +1,4 @@
-// The /notes room as data: one quad per surface, each with its world matrix in
+// The /blog room as data: one quad per surface, each with its world matrix in
 // room coordinates (CSS px, y down, the rig's origin at 0), written as CSS
 // boxes and composed exactly as CSS composes them: the parent chain, the
 // left/top (or bottom) offset, transform-origin and transform. Pictures come

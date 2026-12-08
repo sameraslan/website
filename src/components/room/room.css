@@ -1,4 +1,4 @@
-/* The /notes room. The room itself is one WebGL canvas (gl/RoomCanvas); these
+/* The /blog room. The room itself is one WebGL canvas (gl/RoomCanvas); these
    rules lay out what stays in the DOM: the CSS camera rig the canvas reads,
    the letter board and its chains, the captions, the keyboard proxies, the
    dialogs, the controls, the vignette and grain, and the flat page for phones.

@@ -74,9 +74,9 @@ node scripts/ui-check/shot.mjs / check \
 # -> {"bg":"rgb(253, 250, 244)"}
 ```
 
-## Room checks (/notes)
+## Room checks (/blog)
 
-The /notes room is one WebGL canvas under the DOM letter board. Every room
+The /blog room is one WebGL canvas under the DOM letter board. Every room
 script takes the page's origin explicitly: `--port <n>` (for
 `http://localhost:<n>`) or `--base <url>` (any origin, production included;
 `room-gl-compare.mjs` takes `--gl-base` and `--dom-base` instead). Scripts

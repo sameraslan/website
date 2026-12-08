@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Room check harness: viewport screenshot of a local page (default /notes) with
+// Room check harness: viewport screenshot of a local page (default /blog) with
 // optional interaction first, plus console errors, warnings and failed requests.
 //
 // Usage:
-//   node scripts/ui-check/room-shot.mjs (--port <n> | --base <url>) [--path /notes]
+//   node scripts/ui-check/room-shot.mjs (--port <n> | --base <url>) [--path /blog]
 //     [--browser chromium|webkit|firefox] [--viewport 1440x900] [--wait ms]
 //     [--reduced-motion] [--name shot] [--mouse x,y] [--hover "<css>"]
 //     [--click "<css>"] [--key Escape] [--eval "<js>"] [--steps '<json>']
@@ -44,7 +44,7 @@ function parseArgs(argv) {
   const o = {
     port: null,
     base: null,
-    path: '/notes',
+    path: '/blog',
     browser: 'chromium',
     viewport: '1440x900',
     wait: 3500,

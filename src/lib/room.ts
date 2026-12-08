@@ -1,4 +1,4 @@
-// Data and pure helpers for the /notes room (the blog landing page).
+// Data and pure helpers for the /blog room (the blog landing page).
 // Framework-free and safe to import from client components: no node:fs here.
 // The server-only post loader lives in ./room-posts.ts.
 import artData from '@/data/room/art.json';

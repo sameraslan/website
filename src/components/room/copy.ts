@@ -1,4 +1,4 @@
-// Every visible string in the /notes room. All of these are placeholders
+// Every visible string in the /blog room. All of these are placeholders
 // awaiting the owner's approval; the blog name itself is BLOG_NAME in lib/room.
 export const TAGLINE = 'AI safety and interpretability, explored through music and art';
 export const BYLINE = 'by Samer Aslan';

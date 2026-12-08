@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Tile memory of the /notes room, from a cc trace of the GPU-composited page.
+// Tile memory of the /blog room, from a cc trace of the GPU-composited page.
 // Usage: node scripts/ui-check/room-mem-trace.mjs (--port <n> | --base <url>) [--vp 1440x900] [--mode read|explore]
 //   [--budget 4096] [--motion] [--css "..."] [--top 30] [--screen 3456x2234] [--shot file.png]
 // With a lifted budget the sum of gpu_memory_usage over the active tree's layers
@@ -35,7 +35,7 @@ for (let t = 0; t < 2; t++) {
 }
 const errs = [];
 page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && errs.push(m.text()));
-await page.goto(`${base}/notes`, { waitUntil: 'load' });
+await page.goto(`${base}/blog`, { waitUntil: 'load' });
 if (o.css) await page.addStyleTag({ content: o.css });
 await page.waitForTimeout(3200);
 await page.evaluate(async (mode) => {

@@ -1,4 +1,4 @@
-// Server-only: builds the /notes room's post list from the notes on disk.
+// Server-only: builds the /blog room's post list from the notes on disk.
 import { listNoteSlugs, loadNote } from './notes';
 import { formatPostDate, sortPostsNewestFirst, type RoomPost } from './room';
 
@@ -13,7 +13,7 @@ export async function loadRoomPosts(): Promise<RoomPost[]> {
     const note = await loadNote(slug);
     if (!note.date) continue;
     posts.push({
-      href: `/notes/${slug}`,
+      href: `/blog/${slug}`,
       title: note.title,
       date: note.date,
       dateLabel: formatPostDate(note.date),

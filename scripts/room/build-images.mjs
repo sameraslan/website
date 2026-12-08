@@ -1,4 +1,4 @@
-// Builds the /notes room assets: webp images in public/images/room/ and the
+// Builds the /blog room assets: webp images in public/images/room/ and the
 // trimmed data files in src/data/room/ (art.json, albums.json).
 //
 // Usage: node scripts/room/build-images.mjs [path/to/handoff/blog-room]
