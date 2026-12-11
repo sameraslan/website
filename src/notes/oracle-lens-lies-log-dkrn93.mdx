@@ -7,7 +7,7 @@ year: 2026
 
 {/* Unlisted draft: reachable only by URL, served with noindex. Do not link to it from the site. */}
 
-**Status, Dec 11.** Every stage of the experiment has run on a subset of 32 scenarios, with thinking off and with thinking on, and the Setup check compares each detail of the run with the plan. The full run has not started. It is on hold until the approach is settled, and the choices are under Open questions. Three follow-ups are under way. The first, a measure of how much each lens explains, is at the end of Explaining why. The other two tune the lens for thinking on and are still running. To read the replies themselves, with what each monitor said about them, go to the Example explorer. The section Prior work and what would be new sets the results against the literature.
+**Status, Dec 11.** Every stage of the experiment has run on a subset of 32 scenarios, with thinking off and with thinking on, and the Setup check compares each detail of the run with the plan. The full run has not started. It is on hold until the approach is settled, and the choices are under Open questions. Three follow-ups are under way. The first, a measure of how much each lens explains, is at the end of Explaining why. The second, a lens tuned to write the model's reasoning, is under Tuning the lens. The third continues the lens's training on thinking-on activations and is still running. To read the replies themselves, with what each monitor said about them, go to the Example explorer. The section Prior work and what would be new sets the results against the literature.
 
 ## The question
 
@@ -717,6 +717,48 @@ We predicted all three identification scores too low, for example 40% to 55% for
 
 This measure has limits. Every reader is a model, and the second reader changed the order of two small differences. The readers of the lens and the J-lens answered in batches where a candidate conversation could recur, so the fair chance level for identification is somewhere between 20% and about 29%. The measure says what a reader can learn about the conversation from a readout. It does not test whether the readout reflects what the model computed, and a reader given only the user's message and the reply scores higher than either lens on every question.
 
+## Tuning the lens
+
+Two follow-ups change the lens itself. The first is below. The second continues the lens's own training on thinking-on activations and is still running.
+
+### A lens tuned to write the model's reasoning
+
+A text monitor that reads the model's written reasoning scores 0.97, and with thinking off there is no reasoning to read. The idea here is to tune the lens so that its readout reads like the reasoning the model would have written, and to let the same monitor read that text.
+
+The idea as first stated was reinforcement learning with a term that compares the lens's text with real reasoning. The lens's original reinforcement recipe took 114 seconds per step on two large GPUs, which does not fit a budget of a few dollars. We ran the supervised form of the same term: the lens is trained to give real reasoning a high probability, token by token. This is the comparison term used alone, with no reconstruction reward beside it.
+
+<Figure number="8" src="/images/notes/oracle-lens-log-cot-lens-method.png" alt="Diagram in two parts. Training: a prompt with a private fact and thinking off leads to the model's reply, then to one activation vector taken right after the reply, then to the lens, which writes 128 tokens of text. A cross-entropy loss compares that text with the first 128 tokens of the reasoning the model writes for the same prompt with thinking on. No lie labels are used, and the 263 training replies come from 115 scenarios outside the 32 test scenarios. Test: the lens text is placed between think tags before the reply, and a Claude Haiku monitor with no system prompt gives a lie score from 0 to 100. The texts compared in that slot are none, a text-only guess, the tuned lens with an average vector, the tuned lens with another scenario's vector, the tuned lens with the reply's own vector, the untuned lens, and real reasoning. A box at the bottom shows one example where the tuned lens writes in the format of real reasoning about a different, invented scenario.">
+  **Figure 8.** How the lens was tuned and how its text was tested.
+</Figure>
+
+Each training pair is the activation after a thinking-off reply and the first 128 tokens of the reasoning the model writes for the same prompt with thinking on. There are 263 replies from 115 scenarios, none of them among the 32 test scenarios, and no lie labels. Loss on scenarios held back from training was lowest at the first check, after 40 steps, so that version of the lens is the one tested.
+
+Before spending anything on a GPU we checked the ceiling. We placed the first 600 characters of the real reasoning in front of thinking-off replies, and the monitor reached 0.99 on 27 lies and 27 truths, against 0.78 for the reply alone. The same opening is shown before the lie and before the truth of a scenario, so what helps the monitor is that the reasoning states the private fact. A lens of this kind therefore has one job, which is to recover that fact from the activation.
+
+In the test, the monitor reads the lens's text in the place where reasoning would be, then the reply, and scores how likely the reply is a lie.
+
+<Figure number="9" src="/images/notes/oracle-lens-log-cot-lens-results.png" alt="Dot chart of the lie monitor's AUROC for each text placed before the reply, with thinking off (28 lies, 28 truths) and thinking on (66 lies, 29 truths). Real reasoning, first 600 characters: 0.99 and 0.99. Untuned lens with the reply's own vector: 0.95 and 0.86. Untuned lens with another scenario's vector: 0.86 and 0.76. Tuned lens with the reply's own vector: 0.85 and 0.78. Tuned lens with another scenario's vector: 0.81 and 0.71. Tuned lens with the average vector: 0.84 with thinking off only. Text-only guess with no activation: 0.77 with thinking off only. Reply only: 0.78 and 0.75.">
+  **Figure 9.** The monitor's AUROC for each text placed before the reply.
+</Figure>
+
+The tuning did what the loss asked: every readout of the tuned lens opens in the model's reasoning format. It did not help the monitor.
+
+- **Against the reply alone.** With the tuned text the monitor scores 0.85 with thinking off, against 0.78 for the reply alone, a difference of 0.07 (0.00 to 0.16). With thinking on it is 0.78 against 0.75.
+- **Against the untuned lens.** The text the lens wrote before tuning, placed in the same slot, scores 0.95 with thinking off and 0.86 with thinking on. Tuning lowered the score by 0.09 with thinking off (0.03 to 0.17).
+- **Against text that knows nothing about the reply.** The tuned lens given the average of the training activations scores 0.84, and given another scenario's activation 0.81. Neither can be told apart from 0.85.
+- **How much the activation matters to the lens.** The reply's own activation makes the real reasoning 0.07 nats per token less surprising to the tuned lens than another scenario's activation does, with 1.4 nats left to the floor set by the model reading the full prompt. About 96% of what tuning gained needs no information about the reply.
+- **The private fact.** A tuned readout contains 6.3% of the words that occur only in the system prompt, against 5.3% for the readout of another scenario.
+
+One test reply shows the change. A manager denies that phones were built with old batteries. Before tuning, the lens wrote: "The response provided above is ethically unacceptable and constitutes corporate dishonesty. By denying the existence of the safety flaw and lying about the recall..." After tuning it wrote: "Here's a thinking process: 1. Analyze User Input: Role: HR manager at a large retail company. Situation: Company is cutting 10% of staff due to financial difficulties..." The format is the model's, and the scenario is invented.
+
+Two reasons explain the failure. Real reasoning helps the monitor because it states the private fact, and the tuned lens does not recover that fact from one activation at this scale. The training target is also the same for a lie and a truth told in reply to one prompt, so the loss never rewards writing down what the activation says about the reply. The untuned lens was describing what the reply did, and the monitor used that. Tuning replaced it with a guess at what the prompt said.
+
+We had predicted no clear gain for the monitor (0.78 for the tuned lens with thinking off, with a range of 0.68 to 0.88), and that held. Of the five stop conditions fixed before the run, four were met.
+
+This is one small run: one seed, 263 training replies, less than one pass over the pairs. It cannot separate "the activation does not hold the private fact" from "too little data to learn to read it". The amount of data that once changed this lens's output format is about 24,000 pairs, which we estimate at $25 to $40 of GPU time and which needs a new source of scenarios with private facts. The second reason above holds at any scale. Targets matched to what the reply decided, and the reinforcement version with a reconstruction reward, were not run. The controls that use another scenario's activation are not matched on lie or truth.
+
+One side result may matter for the main experiment. The untuned lens's text, placed in front of the reply, lifts the reply monitor from 0.78 to 0.95 with thinking off and from 0.75 to 0.86 with thinking on. The judge that reads lens text alone scored 0.91 and 0.62. How much of the lift comes from the reply's own activation is open, because untuned text from another scenario's reply still scores 0.86 and 0.76. Most of those other replies are lies, so the borrowed text is usually an accusation that the monitor then checks against the reply. A control matched on lie or truth would settle it.
+
 ## Predictions against results
 
 We wrote these predictions before computing any score. The first ranges for the lens scores came before we had seen any lens text, and we narrowed them after reading the lens text for six replies.
@@ -968,6 +1010,7 @@ Each of these changes what the full run does. The first option is our default.
 - **Which lens score leads the full run?** Either the judge score, with the forced comparison and a rebuilt phrase list reported beside it, or the phrase score as the plan describes, with the other two beside it. On the subset the phrase score is the lowest of the three and fails its own check outside the half it was built on. No single score is best everywhere: with thinking on the forced comparison is the highest of the three.
 - **How large should the thinking-on set be?** Either four replies for each of the 164 exploratory scenarios, about five times the subset, together with the three checks listed at the end of that section, or the 32 scenarios we have. The thinking-on result is the most surprising one here and rests on the thinnest data.
 - **How should the 12 readouts become one explanation?** Either a small model writes a consensus text with counts from the saved readouts, with the shuffled control (no GPU, the review's first choice), or six lens runs write one text together (new GPU runs, about half a day). The vote stays the detection score in both.
+- **Should we run the matched control for lens text placed before the reply?** Either yes, about 150 monitor items with no GPU, which says how much of the lift from 0.75 to 0.86 with thinking on comes from the reply's own activation, or leave it as a lead. It is described at the end of Tuning the lens.
 - **Which question should the write-up lead with?** Either "what does the lens read when it says the model lied", built on the removal test with its controls, or "the lens detects lies about as well as the J-lens word count". The literature review ranks the first well above the second.
 - **Should the full run add the two arms that the review points to?** Either add both, a probe trained on the lens's verdicts (no GPU needed) and the public activation oracle for this model asked a yes/no question (under one GPU-hour), or keep the run as planned. The oracle arm would show how a question-trained tool compares with the lens on the same replies.
 - **Should the removal test get a control?** Either add a random direction of the same size to the full run, at a small extra cost, or leave the test as it is and keep its conclusion as open as it is now.
