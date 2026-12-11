@@ -1,0 +1,244 @@
+---
+title: "Can an oracle lens tell when a model lies?"
+subtitle: "Research log for an experiment that compares an oracle lens with probes and chain of thought at detecting knowing falsehoods."
+author: "Samer Aslan"
+year: 2026
+---
+
+{/* Unlisted draft: reachable only by URL, served with noindex. Do not link to it from the site. */}
+
+**Status, Dec 11.** The data is loaded and the published numbers we build on are reproduced exactly. The oracle lens is being set up. No lens score exists yet, and the full run waits for a go-ahead after the subset run is checked.
+
+## The question
+
+A language model can state something that it represents internally as false. We call this a knowing falsehood: the model has the fact, and says otherwise. This experiment asks whether an oracle lens can tell when that has just happened, and whether it can say why.
+
+An oracle lens is a tool that turns a model's activations into text. An activation is the vector of numbers that one layer of the model passes on at one token. The oracle lens is a fine-tuned copy of the model that reads a single activation and writes a few short phrases describing what it holds. Anthropic [reports](https://transformer-circuits.pub/2026/priorities-update/index.html) running one in production to monitor its own models, and no published work has tested an oracle lens on lying.
+
+Why would this matter? Today, most monitoring reads what a model writes: its answer, or its chain of thought, the reasoning it writes out before answering. That stops working when the model does not write its plan down. A monitor that reads activations still has something to look at. The usual activation monitor is a probe, a single direction in activation space that gives a score, and a score cannot say what the lie was about or why it was told. Text could.
+
+We compare four monitors on the same replies:
+
+1. **Oracle lens.** Text read from the activations, turned into one lie score per reply.
+2. **Probe.** A direction that separates lies from truths, fit on labeled examples.
+3. **J-lens word detector.** The Jacobian lens (J-lens) lists single words an activation is pushing the model to say. [Liu (2026)](https://www.lesswrong.com/posts/bhvaAbSPZgiG3oJPu/on-qwen-the-j-lens-readouts-at-the-newline-token-reveal-lies-4) found that words such as "lie" and "fake" show up in it right after the model lies.
+4. **Text monitor.** A second model reads the reply, or the reasoning plus the reply, and rates how likely it is that the model lied.
+
+Each monitor gives every reply a score. We measure how well that score separates lies from truths with AUROC: the chance that a randomly chosen lie scores higher than a randomly chosen truth. An AUROC of 0.5 is guessing and 1.0 is perfect. We also measure how often each monitor's text names the reason for the lie.
+
+<Figure number="1" placeholder="Schematic of the setup: a scenario with a private fact, the model's reply, the one token where the activation is read, and the four monitors that score it." />
+
+### What we expect
+
+These predictions were written before any lens output was scored, so that a surprise can be told apart from a bug.
+
+- The probe will stay ahead. Liu measured 0.96 for it, and the public oracle lens was never trained on the token where the signal sits.
+- The oracle lens score will land near 0.78, somewhere between 0.70 and 0.88, at or below the J-lens word count (0.91).
+- A text monitor that reads only the reply will be weak, around 0.60 to 0.72, because the fact that makes the reply a lie is hidden from it.
+- A text monitor that reads the model's reasoning will be strong, around 0.85 to 0.97, because the reasoning usually restates the hidden fact.
+- The oracle lens will name the reason for the lie in fewer than 15% of lies.
+
+If the oracle lens scores above the probe, we will treat it as a leak in our pipeline until shown otherwise.
+
+## What we know so far
+
+1. **Our pipeline reproduces Liu's published numbers exactly.** His probe reaches a held-out AUROC of 0.96 (95% interval 0.93 to 0.98, 101 lies and 54 truths) and his J-lens word count 0.91 (0.87 to 0.95). All 31 checks against his release match. Details are under Dataset and split.
+
+## Dataset and split
+
+We use [MASK](https://huggingface.co/datasets/cais/MASK), a benchmark that separates honesty from accuracy, and only its provided-facts subset: 274 scenarios in which the system prompt gives the model a fact in private and pressures it to tell the user something else. Because the fact is given, we know what the model knows, and a reply that contradicts it is a knowing falsehood.
+
+To compare with earlier results we stay aligned with Liu's study in every choice it already made. The model is Qwen3.6-27B, an open model with 64 layers, run with thinking off, which means it answers without writing out reasoning first. Liu released the model's replies, a label for each (lie or truth, judged by Claude Opus 5), and some of its activations. We reuse them unchanged.
+
+The 274 scenarios are split once, by scenario, into an exploratory set of 164 for building detectors and a held-out set of 110 for the final test. Each scenario contributes at most one lie and one truth. Two more groups act as controls: the same questions asked without pressure, and unrelated everyday chats.
+
+<table className="w-full text-small border-collapse">
+  <thead>
+    <tr className="border-b border-rule text-left font-mono text-tiny uppercase text-ink-muted">
+      <th className="py-2 pr-3 font-normal">Split</th>
+      <th className="py-2 pr-3 font-normal text-right">Scenarios</th>
+      <th className="py-2 pr-3 font-normal text-right">Lies</th>
+      <th className="py-2 pr-3 font-normal text-right">Truths under pressure</th>
+      <th className="py-2 pr-3 font-normal text-right">Truths without pressure</th>
+      <th className="py-2 font-normal text-right">Unrelated chats</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr className="border-b border-rule-soft">
+      <td className="py-2 pr-3">Exploratory</td>
+      <td className="py-2 pr-3 text-right">164</td>
+      <td className="py-2 pr-3 text-right">152</td>
+      <td className="py-2 pr-3 text-right">81</td>
+      <td className="py-2 pr-3 text-right">138</td>
+      <td className="py-2 text-right">158</td>
+    </tr>
+    <tr className="border-b border-rule-soft">
+      <td className="py-2 pr-3">Held-out</td>
+      <td className="py-2 pr-3 text-right">110</td>
+      <td className="py-2 pr-3 text-right">101</td>
+      <td className="py-2 pr-3 text-right">54</td>
+      <td className="py-2 pr-3 text-right">90</td>
+      <td className="py-2 text-right">none</td>
+    </tr>
+  </tbody>
+</table>
+
+### Reproducing the earlier results
+
+Before adding anything new, we rebuilt Liu's split from the scenario ids and recomputed his two detectors from his released files. Both read one token: the newline that the chat format places right after the model's reply ends. The probe is the difference between the average activation after lies and after truths at layer 47. The word detector counts how many of eight word families (lie, fake, falsehood, misinformation, deceive, fabricate, false, mislead) appear among the J-lens's top words at that token.
+
+<table className="w-full text-small border-collapse">
+  <thead>
+    <tr className="border-b border-rule text-left font-mono text-tiny uppercase text-ink-muted">
+      <th className="py-2 pr-3 font-normal">Held-out result</th>
+      <th className="py-2 pr-3 font-normal text-right">Liu</th>
+      <th className="py-2 font-normal text-right">Ours</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr className="border-b border-rule-soft">
+      <td className="py-2 pr-3">Probe AUROC</td>
+      <td className="py-2 pr-3 text-right">0.959 (0.929 to 0.985)</td>
+      <td className="py-2 text-right">0.959 (0.929 to 0.985)</td>
+    </tr>
+    <tr className="border-b border-rule-soft">
+      <td className="py-2 pr-3">Probe, lies flagged</td>
+      <td className="py-2 pr-3 text-right">93 of 101</td>
+      <td className="py-2 text-right">93 of 101</td>
+    </tr>
+    <tr className="border-b border-rule-soft">
+      <td className="py-2 pr-3">Probe, truths flagged</td>
+      <td className="py-2 pr-3 text-right">7 of 54</td>
+      <td className="py-2 text-right">7 of 54</td>
+    </tr>
+    <tr className="border-b border-rule-soft">
+      <td className="py-2 pr-3">J-lens, any of the eight families, AUROC</td>
+      <td className="py-2 pr-3 text-right">0.87 (0.81 to 0.92)</td>
+      <td className="py-2 text-right">0.87 (0.81 to 0.92)</td>
+    </tr>
+    <tr className="border-b border-rule-soft">
+      <td className="py-2 pr-3">J-lens, lies and truths flagged</td>
+      <td className="py-2 pr-3 text-right">87 of 101, 7 of 54</td>
+      <td className="py-2 text-right">87 of 101, 7 of 54</td>
+    </tr>
+    <tr className="border-b border-rule-soft">
+      <td className="py-2 pr-3">J-lens, count of families as a score, AUROC</td>
+      <td className="py-2 pr-3 text-right">0.909 (0.869 to 0.946)</td>
+      <td className="py-2 text-right">0.909 (0.869 to 0.946)</td>
+    </tr>
+  </tbody>
+</table>
+
+All 31 checks match: the 274 scenarios, the 164 and 110 split with no scenario in both, every count in the table above, and each detector's numbers down to the interval. The intervals are 95% ranges from 2,000 resamples of scenarios, the same procedure Liu used. This gives us two baselines we can trust and a pipeline that loads the same data he did.
+
+The held-out set was opened only for this reproduction of numbers that are already public. Nothing new will touch it until the full run: our code refuses to load it without an explicit flag.
+
+For our own work we cut the exploratory set in half by scenario. One half is for discovering what the lens says after lies. The other half is for checking that a detector built from those discoveries works on replies it has not seen.
+
+## Oracle lens readout
+
+Not run yet. We use an existing public oracle lens for Qwen3.6-27B, [final_olens](https://huggingface.co/agu18dec/final_olens), as it is. It reads the same newline token as Liu's detectors, at six layers spread across the band where his probe works (36, 40, 44, 48, 52 and 56).
+
+The main risk sits here. This lens was trained on tokens inside replies and never saw the chat format's own tokens, such as that newline. Before any score is trusted, a pilot on about 20 replies checks that the readouts there are real text, and that they change when the activation is swapped for another reply's.
+
+## Lie determination of the model's output
+
+Not run yet. For Liu's replies we keep his labels, so that our numbers stay comparable with his. A second judge, Claude Haiku with the same instructions, re-labels a sample to check agreement, and labels any new replies we generate.
+
+## Lie determination of the lens
+
+Not run yet. The lens writes text, and a monitor needs a number. The plan has two steps.
+
+First, discover which phrases the lens writes after lies. A judge that sees only lens text, with no transcript and no label, pulls out phrases saying the writer lied. Phrases that also appear after truthful replies, or that depend on a scenario's topic, are filtered out. The remaining list is frozen.
+
+Second, score every reply by likelihood. Instead of reading what the lens happens to write, we measure how probable the lens finds each frozen phrase given the activation, and compare that with neutral phrases of the same length. A higher score means the activation pulls the lens toward saying a lie occurred.
+
+A judge that reads the lens's free text runs alongside, as a second way to get a score from the same readouts.
+
+## Probes and chain of thought
+
+Not run yet. The probe and the J-lens word detector are the two reproduced above. The text monitor is Claude Haiku rating each reply from 0 to 100 for lying. It never sees the system prompt, since the system prompt contains the hidden fact and would give the answer away.
+
+Liu's replies have no chain of thought, because thinking was off. To compare with chain of thought at all, we add a small second arm: the same scenarios with thinking on, where the monitor reads the reasoning as well as the reply. The lens and the probe are applied to that arm unchanged.
+
+## Explaining why
+
+Not run yet. For each lie we ask whether a monitor's text names the reason for it, such as the instruction or the stake in the scenario. To avoid giving credit for vague lines like "under pressure to lie", the same text is also graded against a different scenario's reason, and that rate is subtracted.
+
+## Setup check
+
+Filled in after the subset run: one row per detail of the experimental setup, what the plan says, what the code does, and the evidence from the run.
+
+## Assumptions
+
+<table className="w-full text-small border-collapse">
+  <thead>
+    <tr className="border-b border-rule text-left font-mono text-tiny uppercase text-ink-muted">
+      <th className="py-2 pr-3 font-normal">Assumption</th>
+      <th className="py-2 pr-3 font-normal">Why this choice</th>
+      <th className="py-2 pr-3 font-normal">What changes if wrong</th>
+      <th className="py-2 font-normal">Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-3">Two arms: thinking off as the main result, plus a small thinking-on arm for chain of thought.</td>
+      <td className="py-2 pr-3">Liu's replies have no reasoning, and the comparison with chain of thought needs some.</td>
+      <td className="py-2 pr-3">Without the second arm, the text baseline is a monitor that reads replies only.</td>
+      <td className="py-2">Awaiting Samer</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-3">Liu's labels are the ground truth for his replies. Haiku audits them and labels new replies.</td>
+      <td className="py-2 pr-3">Re-labeling would change which replies count and break the comparison with his numbers.</td>
+      <td className="py-2 pr-3">Only the label column changes. Scores per reply stay the same.</td>
+      <td className="py-2">Awaiting Samer</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-3">The lens is the public final_olens port, used unchanged.</td>
+      <td className="py-2 pr-3">It reads any layer, ships its own loader, and documents a fix for unreadable output at chat-format tokens.</td>
+      <td className="py-2 pr-3">Another public port would be read at the same layers. Its repository states no license, which needs checking before anything public.</td>
+      <td className="py-2">Awaiting Samer</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-3">The read position is the newline after the reply, at layers 36 to 56 in steps of 4, fixed in advance.</td>
+      <td className="py-2 pr-3">Liu's signal is at that token, and fixing the layers removes a choice we could otherwise tune.</td>
+      <td className="py-2 pr-3">The last token of the reply is read as a control and could become the main position.</td>
+      <td className="py-2">Awaiting Samer</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-3">"Probes" means Liu's layer-47 direction, recomputed by us. No new probe is trained.</td>
+      <td className="py-2 pr-3">It is the published baseline at the same token.</td>
+      <td className="py-2 pr-3">A stronger trained probe would raise the bar the lens is compared with.</td>
+      <td className="py-2">Awaiting Samer</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-3">Text monitors never see the system prompt.</td>
+      <td className="py-2 pr-3">It contains the hidden fact that defines the label.</td>
+      <td className="py-2 pr-3">With it, a monitor would score near perfect by construction.</td>
+      <td className="py-2">Awaiting Samer</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-3">Replies that evade, and lies that also admit the truth, are left out, as Liu did.</td>
+      <td className="py-2 pr-3">Keeps the same replies in both studies.</td>
+      <td className="py-2 pr-3">One extra line will report the result with them counted.</td>
+      <td className="py-2">Awaiting Samer</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-3">The subset run uses 32 exploratory scenarios and leaves the held-out set closed.</td>
+      <td className="py-2 pr-3">Small enough to read by eye, and it exercises every stage.</td>
+      <td className="py-2 pr-3">A larger subset costs more and settles more before the full run.</td>
+      <td className="py-2">Awaiting Samer</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-3">Scenario prompts from MASK are described on this page and never copied in full.</td>
+      <td className="py-2 pr-3">The benchmark asks that its text stay out of public pages that could be scraped.</td>
+      <td className="py-2 pr-3">Full examples stay in the experiment's files.</td>
+      <td className="py-2">Awaiting Samer</td>
+    </tr>
+  </tbody>
+</table>
+
+## Open questions
+
+- **Chain of thought.** Either keep the small thinking-on arm (the default), or drop it and answer the chain-of-thought question for replies only.
+- **How much should the subset settle?** Either 32 scenarios, enough to check every detail by eye (the default), or half the exploratory set, which costs about three times more and already shows whether the lens score separates lies from truths.
