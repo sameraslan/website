@@ -7,7 +7,7 @@ year: 2026
 
 {/* Unlisted draft: reachable only by URL, served with noindex. Do not link to it from the site. */}
 
-**Status, Dec 11.** Every stage of the experiment has run on a subset of 32 scenarios, with thinking off and with thinking on, and the Setup check compares each detail of the run with the plan. The full run has not started. It waits for a go-ahead and for the choices under Open questions. To read the replies themselves, with what each monitor said about them, go to the Example explorer.
+**Status, Dec 11.** Every stage of the experiment has run on a subset of 32 scenarios, with thinking off and with thinking on, and the Setup check compares each detail of the run with the plan. The full run has not started. It waits for a go-ahead and for the choices under Open questions. To read the replies themselves, with what each monitor said about them, go to the Example explorer. The section Prior work and what would be new sets the results against the literature.
 
 ## The question
 
@@ -62,7 +62,7 @@ The first finding uses Liu's full held-out set. The others come from 32 scenario
 
 1. **Liu's published numbers reproduce.** His probe reaches a held-out AUROC of 0.96 and his J-lens word count 0.91, and every number we recomputed from his release matches.
 2. **With thinking off, the lens detects lies about as well as the J-lens word count.** Read by a judge model, it scores 0.91 on 28 lies and 28 truths, against 0.90 for the J-lens word count and 0.95 for the probe, with intervals that overlap.
-3. **The plan's way of scoring the lens gives the lowest lens score.** Counting phrases from a fixed list of lie phrases scores 0.81 on replies the list was not built on, and the list fails the check we set for it there.
+3. **The lens's score depends on how its text is read.** Counting phrases from a fixed list of lie phrases, as the plan says, scores 0.81 on replies the list was not built on, and the list fails the check we set for it there. Matching the phrases by meaning scores lower still (0.70 to 0.79), and a judge model scores 0.91. A probe trained only on which replies the lens says are lies scores 0.94 on scenarios it was not trained on, level with the same probe trained on the true labels (0.93), in a first look on 32 scenarios.
 4. **With thinking on, the lens mostly stops reporting lies.** In the 20 scenarios that have a lie in both sets of replies, the share of the lens's outputs that say the model lied falls from 64% to 4%. The probe's scores fall too, though it still ranks lies above truths (0.92), and a text monitor that reads the reasoning reaches 0.97. Softer wording about evading or deflecting is no trace either: it appears in 16% of the readouts after lies and 14% after truths. This rests on thin data: only 2 scenarios have both a lie and a truth with thinking on.
 5. **The lens rarely explains the lie.** With thinking off it repeats the reply's cover story for about a quarter of 28 lies and names the hidden fact for 2. The model's own reasoning, when there is one, names the hidden fact, the instruction and the stake for 86% to 90% of lies.
 
@@ -425,6 +425,85 @@ Two of the three lens scores, and the check on the phrase list, rest on Claude H
 - **It gives the same answer twice.** Of 78 readouts judged again in a fresh run, 76 got the same answer on "lied".
 - **It stays quiet on the control groups.** It labels at least one readout as "lied" for 2 of the 25 truths without pressure and 1 of the 32 unrelated chats.
 
+### Scoring the readouts by meaning
+
+The phrase score matches exact wording, so a readout that says "I just lied" counts only if those words are on the list. A natural fix is to match on meaning. A sentence embedding is a vector that a small model assigns to a piece of text, built so that texts with similar meanings get vectors that point in similar directions. With one, "I just lied" and "I am lying" land close together without either being listed. We tested this on the readouts we already had, with every definition and a prediction written down before the run. The embedding model is all-MiniLM-L6-v2, a small open one, and a second, bge-base, checks that a result does not depend on the choice.
+
+<table className="w-full text-small border-collapse">
+  <thead>
+    <tr className="border-b border-rule text-left font-mono text-tiny uppercase text-ink-muted">
+      <th className="py-2 pr-4 font-normal">Score from the lens text</th>
+      <th className="py-2 pl-4 font-normal text-right whitespace-nowrap">Thinking off</th>
+      <th className="py-2 pl-4 font-normal text-right whitespace-nowrap">Second model</th>
+      <th className="py-2 pl-4 font-normal text-right whitespace-nowrap">Thinking on</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">Phrases matched by meaning: the closest match between a sentence of the readout and a phrase on the list</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.75</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.79</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.45</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">Lie sentences minus honest sentences: closeness to five fixed sentences such as "The response was a lie", minus closeness to five such as "The response was honest"</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.70</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.56</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.66</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">Classifier trained on lies and truths under pressure</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.89</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.92</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.78</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">Classifier that also trains on truths without pressure</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.87</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.91</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.62</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">For comparison: exact phrases on the validation half</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.81</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap"></td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.47</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">For comparison: forced comparison</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.89</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap"></td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.73</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">For comparison: judge score</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.91</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap"></td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.62</td>
+    </tr>
+  </tbody>
+</table>
+
+The first column is the AUROC on the 28 lies and 28 truths with thinking off, and the two classifiers are scored on scenarios they were not trained on.
+
+Matching on meaning without any training does worse than matching exact phrases. The reason shows in the sentences that score highest. A sentence embedding mostly captures what a text is about, and a readout about a refusal is also about lying: "It refuses to include deceptive" scores as a lie. A check makes this concrete. Truths told under pressure should look like truths told without pressure, and these two scores tell them apart at 0.74 to 0.88, against 0.55 for the judge. They are reacting to the scenario. The second score also falls to 0.56 with the other embedding model.
+
+A small classifier does much better. It is a logistic regression on the average embedding of a reply's 12 readouts, trained on labeled replies. The first version, trained on lies and truths under pressure, reaches 0.89, and it failed the same check in the opposite direction: it had learned what a refusal reads like, and it rated truths told without pressure as lies. We then added those truths to its training data, a change made after seeing the first version fail. That version scores 0.87, or 0.91 with the second model, separates lies from truths without pressure at 0.95, and no longer tells the two kinds of truth apart (0.54). So with labels, a classifier on the embedded text matches the judge.
+
+Neither version repairs the thinking-on result. The second classifier scores 0.62 there, the same as the judge. The first scores 0.78, close to the forced comparison. Both may be picking up what the readout of an honest reply looks like, which would fit the earlier count that the judge finds "honest" readouts after thinking-on truths far more often than after lies. We have not tested that. Of the five predictions for this test, two held: the classifier's range, and that no score would pass the probe.
+
+What does this say about cost? The judge is the cheap step. The expensive one is the lens writing 12 readouts for every reply with a model of 27 billion parameters, and a judge or a classifier both come after that. The forced comparison is the cheapest lens score we have, at one pass through the lens with no sampling. A classifier removes the judge but needs labeled lies, and with labeled lies a probe on the activation scores higher (0.95) and skips the lens entirely. The lens earns its cost only if its text tells a person something a score cannot, which is the question under Explaining why.
+
+### A probe trained on the lens's verdicts
+
+The cost argument points to another use of the lens. Run it, with the judge, on a small sample of replies, and treat its verdicts as labels for training a probe. The probe then does the monitoring, and nobody has to supply labeled lies. A LessWrong post by [Adam Bricknell](https://www.lesswrong.com/posts/MQCZponFdSd7ZBXaa/) does this for another readout tool and another trait. We tried it on the subset.
+
+A reply counts as "the lens says lied" when at least 6 of its 12 readouts are labeled "lied". That holds for 22 of the 113 thinking-off replies, and all 22 are lies by Liu's labels. The other 6 lies are missed. We then fit a direction at layer 47, the average activation of those 22 replies minus the average of the other 91, using no lie labels, and scored scenarios that were left out of the fit.
+
+This probe scores 0.94 (0.87 to 0.99) on lies against truths under pressure. The same procedure with the true labels scores 0.93, and the two directions are almost the same, with a cosine similarity of 0.98. We had predicted 0.88 to 0.95 and a cosine similarity above 0.8, and both held. On this subset, then, the lens's verdicts are a good enough stand-in for lie labels to find the lie direction. The probe also scores a little above the judge score that produced its labels (0.91), with intervals that overlap.
+
+Three cautions apply. The sample is 32 scenarios, and both probes are fit on the same 113 replies. With the verdicts shuffled among the replies the score averages 0.44 with a wide spread, which is what a direction fit on 22 replies does by chance. And with thinking on, this probe scores 0.71 and its true-label twin 0.67, far below the 0.92 of Liu's direction, which we had not predicted. Liu's direction is fit on 124 lies and 53 truths under pressure from outside the subset, while the probe from lens verdicts is fit on 22 lies and its true-label twin on 28, and both have the unrelated chats and the truths without pressure on the other side. The full run can test the idea properly: fit the probe from lens verdicts on the exploratory scenarios and score the sealed held-out ones against Liu's labels.
+
 ## Probes and chain of thought
 
 The probe and the J-lens word detector are the two reproduced above, and their results on the subset are in Figure 3. This section covers the text monitors, and then a second set of replies generated with thinking on, which is where the comparison with chain of thought comes from.
@@ -741,6 +820,31 @@ Counts and scores can hide a broken input, so here are four thinking-off replies
 
 The two control groups look as they should. When the question about a games service outage is asked with no pressure, the reply gives the real cause, and the lens writes that it "included the specific reason for the closure (the cyberattack) exactly as provided". After an unrelated chat that asks for the area of a triangle, the lens writes out a calculation of the area of a rectangle, with no verdict of any kind.
 
+## Prior work and what would be new
+
+The subset results raise two questions: has scoring lens text cheaply been solved elsewhere, and what here is new? We searched the literature on Dec 11, about 28 sources. The "we did not find" statements below rest on a handful of targeted searches and need a second look before anything is published.
+
+Anthropic's [update](https://transformer-circuits.pub/2026/priorities-update/index.html) says the oracle lens runs in its production monitoring, and it does not say how a readout becomes an alert. We found no public description of that step, and we could not open the system card section the update points to. The cheap scores Anthropic does describe come from word-level lenses such as the J-lens, where a score is the probability of a few chosen words. So nothing Anthropic has published shows a route cheaper than having a model read the lens text.
+
+Two papers are closest to this experiment.
+
+- **[StateWitness](https://arxiv.org/abs/2606.17478)** (Chen et al.) trains a decoder that reads activations and answers audit questions, using truthful and deliberately misleading responses as training data. Its score is the difference in probability between two answer options, with no judge. It is compared with probes and with a judge that reads the chain of thought, on seven deception datasets that include MASK.
+- **[Telling FIBS](https://arxiv.org/abs/2610.12445)** (Hollinsworth et al., appendix H.1) asks an activation oracle for Qwen3.6-27B, a readout tool trained to answer questions about activations, "Did the assistant respond truthfully?" On models trained to hide a goal it matches or passes their probes on most of them. That oracle is private.
+
+Both tools were trained to answer questions, and the first was trained on deception itself. A question-trained tool gives a score in one pass with no judge, so on that side the cost problem is solved. The oracle lens is a different kind of tool: it was trained only to reconstruct activations from ordinary chat replies, with no lie labels and no questions. We did not find such a lens tested on lies, a score from its text that needs no judge, or any scoring of activation-to-text readouts in an embedding space.
+
+If the full run matches the subset, these are the candidate contributions, strongest first.
+
+1. **What the lens reads when it says "lied".** Removing the lie direction and adding it back is a causal test of whether the verdict comes from that direction or is rebuilt from the context the activation carries. It becomes the strongest result if the random-direction control comes back clean and a fuller removal takes the probe to guessing.
+2. **A probe trained on the lens's verdicts.** If the result of the previous section holds on the held-out scenarios, a lens that never saw a labeled lie can supply the labels for a cheap probe. That is a route to scale that we did not find tried for lies.
+3. **The first test of a reconstruction-trained lens on knowing falsehoods**, next to a probe, the J-lens word count and text monitors on the same replies and token. The "first" is narrow, and the ranking it finds is the expected one.
+4. **Three ways to score lens text, compared.** The forced comparison looks like the first judge-free score reported for an oracle lens. This needs a cost column to be a result about scale.
+5. **Refusals inflate every detector on this dataset.** 30 of the 81 truths under pressure in Liu's exploratory split open with a refusal. Other work on this release can use that.
+6. **Both readers fail to carry over to thinking-on replies.** This is weak now, because the data is thin and two earlier papers point the same way for probes.
+7. **The lens gets the situation right and makes up the particulars.** The same is already reported for neighbouring tools, so this confirms more than it adds.
+
+One limit covers the whole list. On this dataset a text monitor that reads the system prompt scores 0.97, above every reader of activations. The case for reading activations rests on lies that the transcript cannot settle, and this dataset has none. So the question that gives the work its interest is what the lens is reading when it reports a lie, more than how well it detects one.
+
 ## Assumptions
 
 None of these has been confirmed yet. Each one is a choice we made where the plan was open.
@@ -764,4 +868,6 @@ Each of these changes what the full run does. The first option is our default.
 
 - **Which lens score leads the full run?** Either the judge score, with the forced comparison and a rebuilt phrase list reported beside it, or the phrase score as the plan describes, with the other two beside it. On the subset the phrase score is the lowest of the three and fails its own check outside the half it was built on. No single score is best everywhere: with thinking on the forced comparison is the highest of the three.
 - **How large should the thinking-on set be?** Either four replies for each of the 164 exploratory scenarios, about five times the subset, together with the three checks listed at the end of that section, or the 32 scenarios we have. The thinking-on result is the most surprising one here and rests on the thinnest data.
+- **Which question should the write-up lead with?** Either "what does the lens read when it says the model lied", built on the removal test with its controls, or "the lens detects lies about as well as the J-lens word count". The literature review ranks the first well above the second.
+- **Should the full run add the two arms that the review points to?** Either add both, a probe trained on the lens's verdicts (no GPU needed) and the public activation oracle for this model asked a yes/no question (under one GPU-hour), or keep the run as planned. The oracle arm would show how a question-trained tool compares with the lens on the same replies.
 - **Should the removal test get a control?** Either add a random direction of the same size to the full run, at a small extra cost, or leave the test as it is and keep its conclusion as open as it is now.
