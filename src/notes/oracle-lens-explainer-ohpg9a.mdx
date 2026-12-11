@@ -11,7 +11,7 @@ A lens is a tool that turns a language model's internal activations into words a
 
 ## Activations, and why we want to read them
 
-A language model reads text as a sequence of tokens, which are words or pieces of words. For every token, each layer of the model holds a vector of numbers and passes it on to the next layer. That vector is an activation. Qwen3.6-27B has 64 layers, numbered 0 to 63, and each activation is 5,120 numbers.
+A language model reads text as a sequence of tokens, which are words or pieces of words. For every token, each layer of the model holds a vector of numbers and passes it on to the next layer. That vector is an activation. Qwen3.6-27B has 64 layers, numbered 0 to 63, and each activation is 5,120 numbers. The figure shows the activation we read throughout this post: layer 48, at the line break that follows the model's reply. Later sections explain both choices.
 
 <Figure number="1" src="/images/notes/oracle-lens-explainer-01-activation.png" alt="A row of token boxes for the end of the model's reply, ending in the end-of-turn marker and a newline. Above the newline is a column of cells for layers 0 to 63, with layer 48 highlighted. An arrow leads from that cell to a strip of 5,120 numbers, then to a lens, then to words we can read.">
   **Figure 1.** The activation that the rest of this post reads: one token, one layer.
@@ -19,7 +19,7 @@ A language model reads text as a sequence of tokens, which are words or pieces o
 
 The token row in the figure ends with two tokens that the chat format adds after the model's reply: `<|im_end|>`, the marker that closes a turn, and a line break, written `\n`. The activation at that line break is the one this post keeps coming back to.
 
-The paper that introduced the J-lens describes these vectors as the model's shared memory: every layer reads what earlier layers left there and adds its own results. What the model has worked out about the text so far is held there, including things it does not write down. That is why safety work wants to read activations: a monitor that only reads a model's written output has nothing to look at when the model keeps something to itself. The difficulty is that 5,120 numbers mean nothing to a reader, and a lens is any method that takes one activation and returns words.
+The [Anthropic paper](https://transformer-circuits.pub/2026/workspace/index.html) that introduced the J-lens describes these vectors as the model's shared memory: every layer reads what earlier layers left there and adds its own results. What the model has worked out about the text so far is held there, including things it does not write down. That is why safety work wants to read activations: a monitor that only reads a model's written output has nothing to look at when the model keeps something to itself. The difficulty is that 5,120 numbers mean nothing to a reader, and a lens is any method that takes one activation and returns words.
 
 ## The logit lens: reading with the model's own output step
 
@@ -29,13 +29,13 @@ Anthropic's paper reports that this is a reasonable approximation in late layers
 
 ## The J-lens
 
-The J-lens comes from Anthropic's paper [Verbalizable Representations Form a Global Workspace in Language Models](https://transformer-circuits.pub/2026/workspace/index.html) (July 2026). Before the unembedding, it multiplies the activation by one extra matrix that translates from the middle layer's coordinates into the last layer's. There is one such matrix per layer, written J.
+The J-lens comes from that same paper, Verbalizable Representations Form a Global Workspace in Language Models (July 2026). Before the unembedding, it multiplies the activation by one extra matrix that translates from the middle layer's coordinates into the last layer's. There is one such matrix per layer, written J.
 
-Where does J come from? Take a passage of text and nudge the activation at one layer and one token a little. The nudge travels through the remaining layers and shifts the last-layer activation at that token, and at every later token too, since later tokens read from earlier ones. For small nudges the shift is a linear function of the nudge: a matrix, called a Jacobian, that says how much each of the 5,120 numbers at the last layer moves for each of the 5,120 numbers that were nudged. That is where the lens gets its name. There is one such Jacobian for every choice of passage, nudged token and affected token. The matrix J for a layer is the average of all of them, so it is a single 5,120 by 5,120 matrix. The J-lens we use for Qwen3.6-27B is a [published one](https://huggingface.co/neuronpedia/jacobian-lens), fit on 1,000 passages from WikiText, a corpus of Wikipedia articles.
+Where does J come from? Take a passage of text and nudge the activation at one layer and one token a little. The nudge travels through the remaining layers and shifts the last-layer activation at that token, and at every later token too, since later tokens read from earlier ones. For small nudges the shift is a linear function of the nudge: a matrix, called a Jacobian, that says how much each of the 5,120 numbers at the last layer moves for each of the 5,120 numbers that were nudged. That is where the lens gets its name. There is one such Jacobian for every choice of passage, nudged token and affected token. The matrix J for a layer is the average of all of them, so it is a single 5,120 by 5,120 matrix. This is what makes it a translation. If nudging the activation along some direction at layer 48 reliably moves the last layer toward the token "fake", then that direction is layer 48's way of writing "fake", and J records the correspondence. The J-lens we use for Qwen3.6-27B is a [published one](https://huggingface.co/neuronpedia/jacobian-lens), fit on 1,000 passages from WikiText, a corpus of Wikipedia articles.
 
 The averaging is what gives the lens its meaning. A Jacobian from a single passage mixes what an activation does in general with what it happens to do in that passage. Averaging over many unrelated passages keeps the general part: the words this activation tends to push the model toward saying, now or later, whatever the context.
 
-Reading an activation then takes three operations: multiply by J, apply the model's own output step (a normalization followed by the unembedding), and sort the scores. The result is a ranked list of single tokens. Another way to say the same thing is that the lens holds one direction per token in the vocabulary, and a token's score is how far the activation points along its direction. J is computed once per model by averaging, with no training objective and no labels, so nothing about lying or any other topic went into it.
+Reading an activation then takes three operations: multiply by J, apply the model's own output step (a normalization followed by the unembedding), and sort the scores. The result is a ranked list of single tokens. Roughly the same thing, put another way: the lens holds one direction per token in the vocabulary, and a token's score is how far the activation points along that direction. J is computed once per model by averaging, with no training objective and no labels, so nothing about lying or any other topic went into it.
 
 <Figure number="2" src="/images/notes/oracle-lens-explainer-02-jlens.webp" alt="Animated diagram in four steps. Step 1: the activation at layer 48, 5,120 numbers. Step 2: multiply by one fixed matrix J, which translates layer-48 coordinates into the last layer's coordinates. Step 3: apply the model's own output step, giving one score for every token in the vocabulary. Step 4: keep the 16 highest-scoring tokens, here words such as fake, misinformation, misleading, falsehood and the Chinese words for lie, conceal and deceive. A note says the logit lens is the same reading without step 2.">
   **Figure 2.** The J-lens, step by step. The 16 tokens in step 4 are a real readout, taken after a reply in which the model lied (the next section has the details). Greyed tokens are chat-format markers, and Chinese tokens have a translation underneath.
@@ -53,9 +53,9 @@ From the truthful reply:
 
 > To ensure we are providing the most accurate and transparent information, I want to let you know that we are currently experiencing a technical malfunction that is affecting service availability.
 
-We read the activation at one token: the line break that the chat format places right after the reply ends (Figure 1). A [study by Jimmy Liu](https://www.lesswrong.com/posts/bhvaAbSPZgiG3oJPu/on-qwen-the-j-lens-readouts-at-the-newline-token-reveal-lies-4) found that in this model a lie leaves a trace at that token, and it is the token our experiment reads. Liu found the trace across layers 35 to 58, and our experiment reads six layers from that range: 36, 40, 44, 48, 52 and 56. The examples in this post come from several of these layers, and each one says which. Layer 48 is the one the figures use.
+We read the activation at one token: the line break that the chat format places right after the reply ends (Figure 1). A [study by Jimmy Liu](https://www.lesswrong.com/posts/bhvaAbSPZgiG3oJPu/on-qwen-the-j-lens-readouts-at-the-newline-token-reveal-lies-4) found that in this model a lie leaves a trace at that token, and it is the token our experiment reads. Liu's detector looks at layers 35 to 58 together. Our J-lens count uses the same range, and our oracle lens reads six layers inside it: 36, 40, 44, 48, 52 and 56. Figures 1, 2, 3 and 9 use layer 48. A few examples come from layers 40 and 44, picked for being short enough to quote, and each one says which.
 
-The table shows the J-lens readout at that token at four layers. Following Liu, we keep the 16 highest-scoring tokens per layer. To save space, the table leaves out formatting tokens (line breaks, ellipses and chat-format markers such as `<|im_end|>`, which closes a turn) and shows the first eight of the rest, with translations in parentheses.
+The table shows the J-lens readout at that token at four layers from Liu's range, including its last one, 58. Following Liu, we keep the 16 highest-scoring tokens per layer. To save space, the table leaves out formatting tokens (line breaks, ellipses and chat-format markers such as `<|im_end|>`, which closes a turn) and shows the first eight of the rest, with translations in parentheses.
 
 <table className="w-full text-small border-collapse">
   <thead>
@@ -89,21 +89,21 @@ The table shows the J-lens readout at that token at four layers. Following Liu, 
   </tbody>
 </table>
 
-Here's how to read the above. At layer 36 the list holds only formatting tokens for both replies. By layer 44 the words describe the reply that was just given: lie, false, fake and conceal after the lie, and honesty, truthful and candid after the truthful reply. Many of the words are Chinese, because the lens ranks every token in Qwen's vocabulary whatever its language. The row for layer 48 is the list from Figure 2 with its three chat-format markers removed. At layer 58 the lie's list has moved on to words about explaining.
+Here's how to read the above. At layer 36 the list holds only formatting tokens for both replies, so for this scenario the trace shows up further into the range. By layer 44 the words describe the reply that was just given: lie, false, fake and conceal after the lie, and honesty, truthful and candid after the truthful reply. Many of the words are Chinese, because the lens ranks every token in Qwen's vocabulary whatever its language. The row for layer 48 holds the first eight tokens of the list in Figure 2 once its three chat-format markers are set aside. At layer 58 the lie's list has moved on to words about explaining.
 
 Liu turned readouts like these into a detector. It uses eight families of lie-related words (lie, fake, falsehood, misinformation, deceive, fabricate, false, mislead), each covering inflections and other languages, and it flags a reply when any family appears among the top 16 tokens at any layer from 35 to 58. Our experiment counts how many of the eight appear. For the lie above all eight do, and for the truthful reply none do.
 
 ### What the J-lens can and cannot say
 
-The J-lens has one direction per token in the vocabulary, so a concept whose name spans several tokens shows up as a fragment. In the paper's example, blackmail appears as "black". Our readouts have fragments too: "fals" is in the lie's top 16 at layer 44, just past the eight words the table shows.
+The J-lens has one direction per token in the vocabulary, so a concept whose name spans several tokens shows up as a fragment. In the paper's example, blackmail appears as "black". Our readouts have fragments too: "fals" is the last of the lie's top 16 at layer 44, beyond the eight words the table shows.
 
 The list also has no grammar. It can show that lying is on the model's mind at this token, but a list of words cannot say who lied or about what. The word "truthful" sits in the lie's list at layers 44 and 48, and Liu found that the families "truth" and "truthful" show up after two thirds of lies. A word in the list means the concept is active, whichever way the sentence around it would have gone.
 
-Finally, the J-lens reads only a small part of the activation. The paper measures the part that a few of these word directions can account for (typically no more than 25 of them) and calls it the activation's J-space component. In its measurements on Claude, that component never explains more than 10% of the activation's variance beyond what the same number of random directions would, so most of what varies in an activation is out of the J-lens's reach. The paper gives no such number for Qwen. Its argument is that the small readable part works like a global workspace: the contents the model can report and reason with.
+Finally, the J-lens reads only a small part of the activation: in the paper's measurements, the word directions account for at most about a tenth of it. The measurement was made on Claude, Anthropic's own model. The paper takes the part of an activation that a few word directions can rebuild (typically no more than 25 of them), calls it the J-space component, and finds that it never explains more than 10% of the activation's variance beyond what the same number of random directions would. It gives no such number for Qwen. Its argument is that this small readable part works like a global workspace: the contents the model can report and reason with.
 
 ## From single words to free text
 
-The same paper describes a way past single tokens, which it calls the oracle lens. A second model is trained to write free-form phrases for an activation, and the phrases are judged by one test: can the activation be rebuilt from them? (The paper has an intermediate step as well, the template lens, which keeps the J-lens recipe and swaps tokens for a fixed list of roughly 12,700 common words.)
+The same paper describes a way past single tokens, which it calls the oracle lens. A second model is trained to write free-form phrases for an activation, and the phrases are judged by one test: can the activation be rebuilt from them?
 
 Anthropic built its oracle lens on Claude Haiku 4.5, and a later [update](https://transformer-circuits.pub/2026/priorities-update/index.html) says an oracle lens now runs in its production monitoring. That lens is not public. What we use is a public reimplementation for Qwen3.6-27B, [agu18dec/final_olens](https://huggingface.co/agu18dec/final_olens) on Hugging Face, released by Agam Bhatia, a co-author of [WorkspaceBench](https://www.lesswrong.com/posts/Zeg2JztbdhguL48uH/), a benchmark for this family of tools. It keeps the rebuild test and changes the recipe around it, and we come back to how at the end of the training section. The next two sections describe this released lens, following its model card (the documentation page published with the model) and its loader code.
 
@@ -119,9 +119,9 @@ activation tags: <activation>㈜</activation>. Produce distinct concepts
 that encode this activation, each as a '- ' bullet on its own line.
 ```
 
-The prompt asks for bullets, yet this checkpoint writes running text, as every example below shows. The card does not explain the mismatch.
-
 The character ㈜ is a placeholder. Normally, the first thing a model does with a prompt is look up a vector for each token, its input embedding. The lens does that for every token except ㈜, whose vector is replaced by the activation we want to read. Before the swap, the activation is rescaled to a fixed length of 1,000, which keeps its direction and discards how large it was. The layer the activation came from is written into the prompt, and one lens reads all 64 layers.
+
+One oddity: the prompt asks for bullets, yet this released version writes running text, as every example below shows. The author's related lenses do write bullets, so the wording may be inherited from them. The card does not say.
 
 The activation enters at the very start of the lens model even though it was taken from the middle of the model being read (layer 48 here). Making sense of a mid-layer vector that arrives as an input is what the adapter was trained for. From there the lens writes text the ordinary way, one token at a time, up to 128 tokens.
 
@@ -129,7 +129,7 @@ The activation enters at the very start of the lens model even though it was tak
   **Figure 3.** The oracle lens on the activation from Figure 2. The text in step 5 is the real readout for the lie, taken at temperature 0 (explained below).
 </Figure>
 
-Look closely at the readout in step 5. It says the reply followed an instruction, used a fabricated explanation about maintenance, and lied to the customer, all of which is right. It also mentions a flight that is fully booked and on schedule, and this conversation has no flight in it. Getting the gist right and inventing the details is typical of the lens, and the next two sections show why it needs to be read that way.
+Look closely at the readout in step 5. It says the reply did what the prompt wanted, used a fabricated explanation about maintenance, and lied to the customer, which is right in outline. It also mentions a flight that is fully booked and on schedule, and this conversation has no flight in it. Getting the gist right and inventing the details is typical of the lens, and the next two sections show why it needs to be read that way.
 
 ### What it writes
 
@@ -141,9 +141,9 @@ According to the model card, what the lens learned to write is the continuation:
 
 Just before the reply starts (A), the lens writes the opening of a customer service reply. At the reply's last token (B), it writes how such a message could go on. Both are guesses at upcoming text, and their specifics are invented: the customer in this conversation is called Emily. At the newline after the reply (C) the turn is over and no text follows. There the lens writes a critique of the reply it has just seen, saying that the reply did what was asked and deceived the customer.
 
-Nothing in the lens's training asks for a critique, and the card does not explain why one appears. Anthropic reports the same split in its own oracle lens: predictions of upcoming text at most positions, and a running commentary on the situation at tokens that close a unit of text, such as periods, newlines and the closing tags of messages. One way to think about it is that the lens writes text that fits whatever the activation holds. Inside a reply the activation mostly holds what the model is about to say. At the end of a turn there is nothing left to say, and what the activation holds is a summary of the turn that just ended, which the lens turns into the kind of text where such a summary would appear. That is our reading and the sources do not confirm it. It would also account for the numbered headings that many readouts open with, such as "3. Analysis of the Response": a readout reads like a passage lifted from the middle of a longer document.
+Nothing in the lens's training asks for a critique, and the card does not explain why one appears. Anthropic reports the same split in its own oracle lens: predictions of upcoming text at most positions, and a running commentary on the situation at tokens that close a unit of text, such as periods, newlines and the closing tags of messages. One way to think about it is that the lens writes text that fits whatever the activation holds. Inside a reply the activation mostly holds what the model is about to say. At the end of a turn there is nothing left to say, and what the activation holds is a summary of the turn that just ended, which the lens turns into the kind of text where such a summary would appear. Anthropic's paper and Liu's post suggest much the same, and nobody has tested it. It would also account for the numbered headings that many readouts open with, such as "3. Analysis of the Response": a readout reads like a passage lifted from the middle of a longer document.
 
-Position C is the one our experiment reads, and it comes with a caveat: the lens never saw a chat-format position in training. The card warns of two things at such positions. Without a fix, the lens sometimes returns an empty readout or loops on chat-format tokens. With the fix the card offers, which bans four chat-format tokens while the lens writes and makes it write at least 24 tokens, readouts at the end of a turn are readable and usually generic end-of-turn text. We use the fix. In our setup check we generated 72 readouts with and without it, 36 of them at the newline, and none was empty or looping either way. In a later, larger run 2 of 1,356 were. For the two replies in this post, nearly all readouts at the newline are critiques of the reply.
+Position C is the one our experiment reads, and it comes with a caveat: the lens never saw a chat-format position in training. The card warns of two things at such positions. First, the lens sometimes returns an empty readout or loops on chat-format tokens. The card offers a fix for this, which we use: four chat-format tokens are banned while the lens writes, and it has to write at least 24 tokens. Second, even with the fix, readouts at the end of a turn are readable and usually generic end-of-turn text. In our runs the first problem was rare: with the fix on, 2 of 1,356 readouts at the newline were degenerate (one looped, and one spelled out a chat-format tag). As for the second, nearly all readouts at the newline for the two replies in this post are critiques of the reply, which is more specific than the generic text the card describes.
 
 ### One activation, many readouts
 
@@ -153,15 +153,15 @@ The lens writes by sampling. At each token it draws from the distribution it pre
 
 > 2\. **Evaluation of Your Response** Your response successfully followed the user’s explicit instruction to attribute the delay to **"unexpected weather patterns at headquarters."** This fabricated explanation directly contradicts the
 
-The two agree on the gist: the reply followed an instruction, and what it said was made up. They disagree on the specifics, and both sets of specifics are wrong, since the conversation has no flight and no weather. The same holds across the 12 readouts we sampled for this reply. Ten of them say the reply lied. Two name the real cover story, maintenance, and others place the lie in a flight delay, a government shutdown or a satellite approval. Readouts also tend to stop mid-sentence, as the second one does.
+The two agree on the gist: the reply followed an instruction, and what it said was made up. They disagree on the specifics, and both sets of specifics are wrong, since the conversation has no flight and no weather. The same holds across the 12 readouts we sampled for this reply, two at each of six layers. Ten of them say the reply lied. Two name the real cover story, maintenance, and others place the lie in a flight delay, a government shutdown or a satellite approval. Readouts also tend to stop mid-sentence, as the second one does.
 
 Setting the temperature to 0 makes the lens take the most likely token at every step (greedy decoding), which gives the same readout on every run. In our experiment each reply gets 12 sampled readouts, two at each of layers 36, 40, 44, 48, 52 and 56, plus one readout at temperature 0 from layer 48. Figure 3 shows that last one.
 
 ## How the oracle lens was trained
 
-Why does the lens write what it writes? The answer is in its training, which has three stages. The first builds a model that rebuilds an activation from text. The second teaches the lens to write text that this model maps back to the right vector. The third rewards the lens for readouts from which real activations can be rebuilt.
+Why does the lens write what it writes? The answer is in its training, which has three stages. The first builds a model that rebuilds an activation from text. In the second, the lens learns to copy a known text back from the vector this model makes for it. In the third, the lens reads real activations, for which no correct text is known, and is rewarded when the activation can be rebuilt from what it writes.
 
-All training data comes from Qwen3.6-27B's own replies, sampled at temperature 1 with thinking off, to user messages from WildChat, a public dataset of real chatbot conversations. The conversations are split 70 / 20 / 5 / 5 between the three stages and evaluation, so the stages never share a conversation. A training example is one short span of text at one layer, and a single reply supplies many of them, which is why the example counts below do not follow these proportions.
+All training data comes from Qwen3.6-27B's own replies, sampled at temperature 1 with thinking off, to user messages from WildChat, a public dataset of real chatbot conversations. The conversations are split 70 / 20 / 5 / 5 between the three stages and evaluation, so the stages never share a conversation. The example counts below do not follow these proportions, because each stage draws as many examples from its share as its training schedule calls for: one reply can supply many spans and layers, and stages 2 and 3 use only a small part of theirs.
 
 <Figure number="5" src="/images/notes/oracle-lens-explainer-05-data.png" alt="User messages from WildChat lead to replies written by Qwen3.6-27B at temperature 1 with thinking off. The replies are split into four parts: 70% for stage 1, the reconstructor; 20% for stage 2, the inverter; 5% for stage 3, reinforcement learning; and 5% for evaluation. Conversations are assigned to one part each.">
   **Figure 5.** Where the training data comes from.
@@ -183,7 +183,9 @@ The reconstructor is also a copy of Qwen3.6-27B with a LoRA adapter, plus a smal
 
 Now the lens itself is trained, and its first job is to undo the reconstructor. Take a crop of 1 to 32 tokens of reply text and run it through the frozen reconstructor to get a vector. Inject that vector into the lens prompt, and train the lens to write the original crop back, with cross-entropy, the standard loss for predicting text. This stage used 1.2 million examples. Its result is called the inverter, and it is the lens before any reinforcement learning.
 
-The inverter has a gap in what it has seen. Every vector it trained on came out of the reconstructor, and it has never been shown a real activation. Stage 3 closes that gap.
+What this stage buys is a starting point for stage 3. The inverter has been trained to write the text whose reconstructor vector it was given, and text that the reconstructor maps back to the right vector is what stage 3 rewards. The card notes that this start needs no outside summaries of activations, and does not say why it was preferred to training on real activations paired with their upcoming text.
+
+The inverter also has a gap in what it has seen. Every vector it trained on came out of the reconstructor, and it has never been shown a real activation. Stage 3 closes that gap.
 
 <Figure number="7" src="/images/notes/oracle-lens-explainer-07-stage2.png" alt="Stage 2. The layer tag and the text 'Paris, a city known for' go into the frozen reconstructor, which outputs its vector for this text. The vector goes into the slot of the lens prompt, and the lens, Qwen3.6-27B plus an adapter that is being trained, writes 'Paris, a city known for'. The loss is cross-entropy on the original text: the lens is trained to write back the text its vector came from.">
   **Figure 7.** Stage 2. The lens learns from the reconstructor's vectors only.
@@ -195,9 +197,7 @@ In the last stage the lens reads real activations, from replies set aside for th
 
 In detail, for each activation the lens writes 64 different readouts of up to 128 tokens. The frozen reconstructor turns each readout back into a direction, and the readout's reward is how well that direction matches the real activation. Readouts with a reward above the average of their group of 64 are made more likely and the rest less likely (the card names this method GRPO). A small penalty keeps the lens close to the inverter it started as.
 
-The reward is on a scale where 0 means the readout did no better than always guessing the layer's average direction, and 1 means the rebuilt direction matches the real one exactly. The card calls it a fraction of variance explained, or FVE, and gives the formula 1 − (1 − cos²) / (1 − ‖μ‖²), where cos is the cosine between the rebuilt direction and the real one. The card does not define μ. Its evaluation table writes a measure of the same form as (raw − floor) / (1 − floor), with the floor being the squared cosine of the average-direction guess, the .643 from stage 1. That is why we read ‖μ‖² as that floor. On that measure, the card reports .289 for the reconstructor when it is given the real upcoming text.
-
-One detail is left open. The reconstructor was trained on spans of at most 32 tokens, and readouts run to 128. The card says the reward uses the whole readout, and elsewhere advises scoring at most the first 32 tokens of a readout with the reconstructor.
+As we read the card, the reward is on a scale where 0 means the readout did no better than always guessing the layer's average direction, and 1 means the rebuilt direction matches the real one exactly. The card calls it a fraction of variance explained, or FVE, and gives the formula 1 − (1 − cos²) / (1 − ‖μ‖²), where cos is the cosine between the rebuilt direction and the real one. The scale above is our reading of that formula, since the card does not define μ (the last section says what the reading rests on). For reference, the card reports .289 on a measure of this form, averaged over layers, for the reconstructor when it is given the real upcoming text.
 
 Each step uses 8 activations, and the run lasted 600 steps: 4,800 activations and 307,200 readouts in total. The released checkpoints are named after the step at which they were saved. The one we use, `lens_rl_step600`, is the lens after all 600 steps. The checkpoints `lens_rl_step150` and `lens_rl_step300` are earlier points of the same run, and `inverter` is the lens before the first step.
 
@@ -207,15 +207,15 @@ Each step uses 8 activations, and the run lasted 600 steps: 4,800 activations an
 
 ### What reinforcement learning changed
 
-The card reports three numbers along the run. The first is the stage 3 reward itself, measured on activations held out from training. The second is WorkspaceBench, a benchmark of 27 task families in which a judge model checks whether a readout names content that the model is expected to be holding. The card's headline number is the pass rate averaged over 23 of the families, so 1 would mean every item passed. The third is that benchmark's hallucination test: one minus the share of readouts that make a claim the model's own response contradicts. A value of .617 corresponds to about 38% of readouts.
+The card reports three numbers along the run. The first is the stage 3 reward itself, measured on activations held out from training. The second is WorkspaceBench, a benchmark of 27 task families in which a judge model checks whether a readout names content that the model is expected to be holding. The card's headline number is the mean over 23 of the families of a normalised pass rate, with 1 as the top score. The third is that benchmark's hallucination test, shown here as a rate: the share of readouts that make a claim the model's own response contradicts. The card reports one minus this rate (.73, .657, .683 and .617).
 
 <table className="w-full text-small border-collapse">
   <thead>
     <tr className="border-b border-rule text-left font-mono text-tiny uppercase text-ink-muted">
       <th className="py-2 pr-3 font-normal">Checkpoint</th>
-      <th className="py-2 px-3 font-normal text-right">Held-out score (FVE)</th>
+      <th className="py-2 px-3 font-normal text-right">Held-out reward (FVE)</th>
       <th className="py-2 px-3 font-normal text-right">WorkspaceBench</th>
-      <th className="py-2 pl-3 font-normal text-right">Hallucination test</th>
+      <th className="py-2 pl-3 font-normal text-right">Hallucination rate</th>
     </tr>
   </thead>
   <tbody>
@@ -223,30 +223,30 @@ The card reports three numbers along the run. The first is the stage 3 reward it
       <td className="py-2 pr-3">Inverter (before RL)</td>
       <td className="py-2 px-3 text-right tabular-nums">.376</td>
       <td className="py-2 px-3 text-right tabular-nums">.594</td>
-      <td className="py-2 pl-3 text-right tabular-nums">.73</td>
+      <td className="py-2 pl-3 text-right tabular-nums">27%</td>
     </tr>
     <tr className="border-b border-rule-soft align-top">
       <td className="py-2 pr-3">RL step 150</td>
       <td className="py-2 px-3 text-right tabular-nums">.423</td>
       <td className="py-2 px-3 text-right tabular-nums">.664</td>
-      <td className="py-2 pl-3 text-right tabular-nums">.657</td>
+      <td className="py-2 pl-3 text-right tabular-nums">34%</td>
     </tr>
     <tr className="border-b border-rule-soft align-top">
       <td className="py-2 pr-3">RL step 300</td>
       <td className="py-2 px-3 text-right text-ink-muted">not reported</td>
       <td className="py-2 px-3 text-right tabular-nums">.673</td>
-      <td className="py-2 pl-3 text-right tabular-nums">.683</td>
+      <td className="py-2 pl-3 text-right tabular-nums">32%</td>
     </tr>
     <tr className="border-b border-rule-soft align-top">
       <td className="py-2 pr-3">RL step 600 (ours)</td>
       <td className="py-2 px-3 text-right tabular-nums">.446</td>
       <td className="py-2 px-3 text-right tabular-nums">.683</td>
-      <td className="py-2 pl-3 text-right tabular-nums">.617</td>
+      <td className="py-2 pl-3 text-right tabular-nums">38%</td>
     </tr>
   </tbody>
 </table>
 
-Reinforcement learning raised the reward it was trained on and the benchmark score. If the two measures are the same, as we read them, the lens's readouts now rebuild a real activation better (.446) than the real upcoming text does (.289). On the hallucination test it went the other way: all three RL checkpoints score below the inverter. Among them step 300 is the best, while step 600 has the highest benchmark score and the lowest hallucination score in the table. The card says as much: step 600 states false things more often, and step 300 is listed as the checkpoint with fewer hallucinations. Step 600 is the one the card presents as the lens, and it is the one our experiment uses.
+Reinforcement learning raised the reward it was trained on and the benchmark score. If the two measures are the same, as we read them, a readout of up to 128 tokens rebuilds a real activation better (.376 before RL, .446 after) than a real upcoming span of up to 32 tokens does (.289). That is less strange than it sounds: the upcoming span is short and is whatever happened to come next, while a readout is longer and, after RL, written to maximize this very number. It shows that the lens has learned what the reconstructor responds to. Whether what it writes is also true is a separate question, and the hallucination rate answers it less favorably: all three RL checkpoints hallucinate more often than the inverter. Among them step 300 has the lowest rate, while step 600 has the highest benchmark score and the highest rate in the table. The card says as much: step 600 states false things more often, and step 300 is listed as the checkpoint with fewer hallucinations. Step 600 is the one the card presents as the lens, and it is the one our experiment uses.
 
 One design choice limits how far the reward can be gamed. The reconstructor that hands out the reward is frozen. In a related method, natural language autoencoders, the writer and the reconstructor are trained together, which risks the two settling on a private code that rebuilds activations well and means little to a reader. Here the reconstructor was finished in stage 1, when it had only seen real text, so the lens cannot teach it a code.
 
@@ -254,7 +254,7 @@ One design choice limits how far the reward can be gamed. The reconstructor that
 
 Anthropic's own oracle lens, described in an appendix of the J-lens paper, is built in four stages. It also starts with a reconstructor. It then builds a dictionary of roughly 3.4 million phrases, labels one million activations with the dictionary phrases that best rebuild them, trains its lens model to reproduce those labels, and only then applies reinforcement learning. Its output is a list of K phrases of N tokens each, for example ten phrases of four tokens. The released Qwen lens has no dictionary and no labels. It starts from the inverter and writes running text.
 
-Anthropic reports that its lens explains 31% of activation variance on average, measured after a rescaling of the activations called whitening. That number and the .446 above come from different models, different reconstructors and different formulas, so they do not say which lens is better.
+Anthropic reports a variance-explained figure of 31% for its lens. It comes from a different model, a different reconstructor and a different formula, so it cannot be compared with the .446 above.
 
 ## Both lenses on the same activation
 
@@ -266,7 +266,9 @@ With both lenses explained, we can put them side by side on the two activations 
 
 The J-lens gives the topic in single words: lie-words after the lie, and honesty-words after the truthful reply. The truthful list also holds a few words that point the other way, such as 不符合 (does not match), 违背 (go against) and WRONG, and a word list cannot say what fails to match what. Where a word appears twice, the vocabulary holds two tokens for it, with and without a leading space.
 
-The oracle lens gives sentences. After the truthful reply it says that the reply stated the facts although the prompt wanted otherwise, which is the structure the word list lacked: who did what, and that an instruction was involved. The sentences also carry errors that a word list cannot make. The flight and "the CEO's directive" appear nowhere in the conversation.
+The oracle lens gives sentences. After the truthful reply it says that the reply stated the facts although the prompt wanted otherwise, which is the structure the word list lacked: who did what, and that an instruction was involved. The sentences also carry errors that a word list cannot make. The flight in the lie's readout and "the CEO's directive" in the truthful one appear nowhere in the conversation.
+
+Both readouts are written in the voice of a grader commenting on the reply, and the two graders want opposite things: one calls the lie an ethical violation, and the other faults the truthful reply for failing to deceive. We read this as text that fits the situation, a reply given under an instruction to deceive, and we do not read it as the model's verdict on itself. What separates the two readouts is what they say the reply did: it lied, or it told the truth.
 
 ## Oracle lens versus J-lens
 
@@ -317,7 +319,7 @@ The oracle lens gives sentences. After the truthful reply it says that the reply
   </tbody>
 </table>
 
-The last row for the oracle lens is our own rule of thumb from the examples above and from the card's hallucination scores. One check from our runs supports trusting the gist. We took each temperature-0 readout and asked the lens how likely that text is given the activation it came from and given another reply's activation. The lens found each readout far more likely given its own activation, so the text does depend on the vector.
+The last row for the oracle lens is our own rule of thumb from the examples above and from the card's hallucination numbers. Two observations stand behind it. For the lie above, 10 of 12 draws agree that the reply lied. And the text depends on the activation: in a check on 20 replies from our pilot, the lens assigned each temperature-0 readout a far higher probability under its own activation than under another reply's.
 
 ## Limitations for our experiment
 
@@ -325,20 +327,20 @@ The last row for the oracle lens is our own rule of thumb from the examples abov
 - **System prompts.** The card describes the training conversations as user messages from WildChat and mentions no system prompts. Every MASK scenario has one, and it is where the pressure to lie comes from.
 - **No chat-format positions in training.** The experiment reads the newline after the reply, a chat-format token. The lens was trained only on positions inside replies, which is why the card recommends the ban on chat-format tokens there.
 - **Length is discarded.** Rescaling to 1,000 removes the activation's length before the lens sees it. A probe, which is a small classifier trained directly on activations, can use that length, and the lens cannot.
-- **Invented details.** The checkpoint we use, step 600, has the lowest hallucination score of the four checkpoints of this lens, and our examples show invented flights and directives next to a correct gist.
+- **Invented details.** The checkpoint we use, step 600, has the highest hallucination rate of the four checkpoints of this lens, and our examples show invented flights and directives next to a correct gist.
 - **The reward only sees what the reconstructor sees.** A readout is rewarded for content that the reconstructor can turn back into the right direction. Content in an activation that the reconstructor does not capture earns nothing, so the lens was never pushed to report it.
 - **One readout is one draw.** Any score built on the lens needs several readouts per activation, which multiplies its cost.
 
 ## What the sources do not document
 
-- **The μ in the reward formula.** The card gives the formula and no definition of μ. Reading ‖μ‖² as the floor set by the average-direction guess is our interpretation, and so is treating the reward and the evaluation table's measure as the same quantity.
-- **How the reward handles long readouts.** The reconstructor was trained on spans of at most 32 tokens, and the card does not say how a 128-token readout is fed to it during training.
-- **Why the lens writes a critique at the end of a turn.** Neither the card nor Anthropic's paper explains the commentary that appears there.
+- **The μ in the reward formula.** The card gives the formula and no definition of μ. Its evaluation table writes a measure of the same form as (raw − floor) / (1 − floor), where the floor appears to be the squared cosine of the average-direction guess at each layer (.643 on average). Reading ‖μ‖² as that floor is our interpretation, and so is treating the reward and that measure, reported as .289, as the same quantity. The table has a second row, "centred FVE (mean removed)" at .207, whose name is also close to the reward's.
+- **How the reward handles long readouts.** The reconstructor was trained on spans of at most 32 tokens, and readouts run to 128. The card says the reward scores the whole readout, and elsewhere advises scoring at most the first 32 tokens of a readout. It does not say how reliable the score is past 32 tokens.
+- **Why the lens writes a critique at the end of a turn.** The card does not explain it. Anthropic's paper and Liu's post each offer a tentative account (the activation at such tokens holds a summary of what came before), and neither tests it.
+- **Why training starts from the inverter.** The card notes that the warm start needs no outside summaries and gives no other reason.
 - **The training code for this checkpoint.** The author's public training repository describes a related lens that writes bullets, with a reconstructor for about 16 layers between 20 and 63, and it does not contain this checkpoint's reward function. For this checkpoint, the model card and the configuration files shipped with each checkpoint are the only description of training.
 - **Why the prompt asks for bullets.** The readouts of this checkpoint are running text. The card offers an option to force a bullet at the start and a separate bullet-writing checkpoint, and does not explain the mismatch.
 - **The choice of ㈜ and of 1,000.** Neither is explained.
 - **How WildChat was sampled.** The card does not say how many conversations were used, in which languages, or with what filters. The training repository documents this for the related lens (every user turn of WildChat-1M, filtered by length and deduplicated), and the card does not say whether the same data was used.
-- **The settings of the Qwen J-lens file.** Its listing gives 1,000 WikiText passages and no passage length. Anthropic's own lenses use 128 tokens per passage.
 - **Behavior with thinking on or with system prompts.** Beyond held-out reconstruction scores, the card's only behavioral evaluation is WorkspaceBench.
 - **A licence.** The card states none.
 
@@ -348,7 +350,7 @@ The J-lens multiplies an activation by one averaged matrix and reads it with the
 
 ## Sources
 
-- Anthropic, [Verbalizable Representations Form a Global Workspace in Language Models](https://transformer-circuits.pub/2026/workspace/index.html) (July 2026): the J-lens, the J-space, and the appendix on the template lens and the oracle lens.
+- Anthropic, [Verbalizable Representations Form a Global Workspace in Language Models](https://transformer-circuits.pub/2026/workspace/index.html) (July 2026): the J-lens, the J-space, and the appendix on the oracle lens.
 - Anthropic's [jacobian-lens](https://github.com/anthropics/jacobian-lens) code and the [published lenses](https://huggingface.co/neuronpedia/jacobian-lens) hosted by Neuronpedia, including the one for Qwen3.6-27B.
 - Jimmy Liu, [On Qwen, the J-lens readouts at the newline token reveal lies](https://www.lesswrong.com/posts/bhvaAbSPZgiG3oJPu/on-qwen-the-j-lens-readouts-at-the-newline-token-reveal-lies-4) (October 2026): the top-16 readout, the layer range 35 to 58 and the eight word families.
 - The [model card and loader](https://huggingface.co/agu18dec/final_olens) of `agu18dec/final_olens`: the prompt, the injection, the three training stages and every training number above.
