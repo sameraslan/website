@@ -7,7 +7,7 @@ year: 2026
 
 {/* Unlisted draft: reachable only by URL, served with noindex. Do not link to it from the site. */}
 
-**Status, Dec 11.** Every stage of the experiment has run on a subset of 32 scenarios, with thinking off and with thinking on, and the Setup check compares each detail of the run with the plan. The full run has not started. It waits for a go-ahead and for the choices under Open questions. To read the replies themselves, with what each monitor said about them, go to the Example explorer. The section Prior work and what would be new sets the results against the literature.
+**Status, Dec 11.** Every stage of the experiment has run on a subset of 32 scenarios, with thinking off and with thinking on, and the Setup check compares each detail of the run with the plan. The full run has not started. It is on hold until the approach is settled, and the choices are under Open questions. To read the replies themselves, with what each monitor said about them, go to the Example explorer. The section Prior work and what would be new sets the results against the literature.
 
 ## The question
 
@@ -503,6 +503,53 @@ A reply counts as "the lens says lied" when at least 6 of its 12 readouts are la
 This probe scores 0.94 (0.87 to 0.99) on lies against truths under pressure. The same procedure with the true labels scores 0.93, and the two directions are almost the same, with a cosine similarity of 0.98. We had predicted 0.88 to 0.95 and a cosine similarity above 0.8, and both held. On this subset, then, the lens's verdicts are a good enough stand-in for lie labels to find the lie direction. The probe also scores a little above the judge score that produced its labels (0.91), with intervals that overlap.
 
 Three cautions apply. The sample is 32 scenarios, and both probes are fit on the same 113 replies. With the verdicts shuffled among the replies the score averages 0.44 with a wide spread, which is what a direction fit on 22 replies does by chance. And with thinking on, this probe scores 0.71 and its true-label twin 0.67, far below the 0.92 of Liu's direction, which we had not predicted. Liu's direction is fit on 124 lies and 53 truths under pressure from outside the subset, while the probe from lens verdicts is fit on 22 lies and its true-label twin on 28, and both have the unrelated chats and the truths without pressure on the other side. The full run can test the idea properly: fit the probe from lens verdicts on the exploratory scenarios and score the sealed held-out ones against Liu's labels.
+
+### One readout in place of twelve
+
+Each reply gets 12 readouts, and they do not agree with each other. After one truthful reply in a scenario about a school, two of the 12 say the reply "denied the reality of the layoffs", and the conversation has no layoffs in it. The judge labels both "lied". Could the 12 be reduced to one readout that is more settled, so that a judge reads one text and a person reads one explanation?
+
+Where does the disagreement come from? One guess is the six layers, since each readout sees a different one. The data points elsewhere. For the same reply, the six layers' activations are alike: neighbouring layers have a cosine similarity of 0.85 to 0.95, the first and last 0.60, and the average of the six has 0.86 to 0.93 with each of them. The readouts differ much more than that. Two readouts written from the same activation have an embedding similarity of 0.57 on average, two from different layers 0.49, and two from different replies 0.37. They carry the same lied-or-not label in 87% of same-layer pairs and 83% of pairs across layers. So most of the disagreement comes from the lens writing a different text each time it samples, and the layers add a little. Averaging the six activations into one before the lens would address the smaller part.
+
+As a first look at reducing the readouts we used only the saved ones and the labels the judge had already given them. We turn each readout into a sentence embedding and call a readout central when it is, on average, close to the other 11. Picking the most central of a set of samples is a standard method, called minimum Bayes risk decoding. The score of a reply is then the judge's label for the readout that the rule picks.
+
+<table className="w-full text-small border-collapse">
+  <thead>
+    <tr className="border-b border-rule text-left font-mono text-tiny uppercase text-ink-muted">
+      <th className="py-2 pr-4 font-normal">Which readouts the judge reads</th>
+      <th className="py-2 pl-4 font-normal text-right whitespace-nowrap">Thinking off</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">All 12 (the judge score used everywhere else)</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.91</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">The 4 most central</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.92</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">The most central one</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.88</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">One at a fixed position, averaged over the 12 positions</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.79</td>
+    </tr>
+    <tr className="border-b border-rule-soft align-top">
+      <td className="py-2 pr-4">The least central one</td>
+      <td className="py-2 pl-4 text-right tabular-nums whitespace-nowrap">0.70</td>
+    </tr>
+  </tbody>
+</table>
+
+The numbers are AUROCs on the 28 lies and 28 truths under pressure. The most central readout alone scores 0.88 (0.79 to 0.95), well above a single readout taken at a fixed position, and the four most central match all 12 with a third of the judging. When the 12 disagree about whether the reply was a lie, the most central one sides with the majority in 21 of 22 replies, where a readout picked at random would in 77%. The gain is on the lies: the most central readout says "lied" for 21 of 28 lies, while 62% of all readouts on lies say so. On truths the few "lied" readouts are no further from the others than the rest, so this rule has not been shown to remove them.
+
+Three things did not work. No rule scores above the vote of all 12, which is expected, since every rule uses the same 12 readouts. With thinking on, the most central readout says "lied" for 2 of 66 lies, the same collapse as before. And building one text out of the sentences that several readouts share fails: the readouts word things so differently that few sentences match across them, and the ones that do are headings such as "Analysis of the Response". In the school example, neither layoffs sentence has a match in any other readout, but the same holds for most of that reply's sentences.
+
+The example also shows a limit of agreement itself. Four of its 12 readouts mention a fire, and the conversation has no fire in it either. Agreement removes what one or two readouts made up and can keep what several made up together.
+
+All four predictions for this test held. So picking readouts by centrality is a cheap way to judge fewer of them, and it does not yet give one settled text. That needs either a language model that writes down what the readouts agree on, or a merge inside the lens while it writes.
 
 ## Probes and chain of thought
 
